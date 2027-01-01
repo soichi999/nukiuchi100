@@ -66,6 +66,19 @@ progress{width:100%;height:10px;appearance:none;-webkit-appearance:none;border:1
 progress::-webkit-progress-bar{background:#fff}progress::-webkit-progress-value{background:var(--blue)}progress::-moz-progress-bar{background:var(--blue)}
 table{width:100%;border-collapse:collapse}td{padding:8px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{width:138px;white-space:nowrap;padding-right:16px;font-variant-numeric:tabular-nums}
 tr.past{color:#8a919c}
+.now .what{display:block;white-space:pre-line;font-weight:700}.now .sub{white-space:pre-line}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);margin:0 -10px;border-bottom:1px solid var(--line)}
+.cal .w{text-align:center;font-size:12px;color:var(--gray);padding-bottom:4px}
+.cal .d{min-height:98px;padding:4px 2px 5px;border:0;border-top:1px solid var(--line);background:none;border-radius:0;text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px}
+.cal em{font-style:normal;font-size:15px;line-height:26px;min-width:26px;font-variant-numeric:tabular-nums}
+.cal i{font-style:normal;font-size:11px;line-height:17px;width:100%;max-width:60px;background:var(--tint);color:var(--ink);white-space:nowrap}
+.cal .live{background:var(--ink);color:#fff;font-weight:700}
+.cal .off{min-height:44px}.day{scroll-margin-bottom:calc(76px + env(safe-area-inset-bottom))}
+.cal .off,.cal .past em{color:#8a919c}.cal .past i{color:#737b87;background:#f4f5f7}
+.cal .today em{background:var(--ink);color:#fff;border-radius:13px;font-weight:700}
+.cal [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--blue)}
+.day td{color:var(--gray)}.day .busy td{color:var(--ink);font-weight:700;background:var(--tint)}.day .busy td:first-child{padding-left:8px}.day td:first-child{padding-left:8px;width:146px}.day .past td{color:#8a919c;font-weight:400}
+.day td b{display:inline-block;margin-left:10px;padding:0 8px;background:var(--ink);color:#fff;font-size:13px;line-height:22px}
 .field{width:100%;height:54px;border:1.5px solid var(--blue);border-radius:6px;padding:0 14px;font-size:18px;margin:4px 0 12px}
 ol{padding-left:1.4em;margin:0 0 12px}li{text-wrap:pretty}
 .cards{display:grid;gap:16px}.cards canvas{width:100%;height:auto;border:1px solid var(--line);background:repeating-conic-gradient(#e9edf2 0 25%,#fff 0 50%) 0 0/20px 20px}
