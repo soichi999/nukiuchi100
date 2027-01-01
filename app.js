@@ -114,6 +114,16 @@ function paint() {
   if (view.tab === 'one' && view.cards) paintCards();
   paintUp();
 }
+// 今日の予定を横向きの時間軸で。9時より前だけは0時から、ふだんは9時から24時まで
+function dayBar() {
+  const t = now(), [a, b] = D.period, H = 36e5, D1 = 864e5; if (t >= b) return '';
+  const day = a + Math.max(0, Math.floor((t - a) / D1)) * D1, live = t >= a, h0 = live && t < day + 9 * H ? 0 : 9, from = day + h0 * H, len = (24 - h0) * H;
+  const pos = v => ((v - from) / len * 100).toFixed(2) + '%', ev = D.blocked.filter(x => x[0] >= day && x[0] < day + D1), ticks = Array.from({ length: (24 - h0) / 3 + 1 }, (_, i) => h0 + i * 3);
+  return `<button class="bar1" data-go="plan" aria-label="${md(day)}の予定。${ev.length ? ev.map(x => `${span(x)} ${esc(x[2])}`).join('、') : '予定なし'}">
+  <span class="cap"><b>${live ? '今日' : '最初の日'} ${md(day)}</b><span><i></i>予定あり（出題できない）</span></span>
+  <span class="ax">${ev.map(x => `<span class="ev" style="left:${pos(x[0])};width:${((x[1] - x[0]) / len * 100).toFixed(2)}%"><span>${esc(short(x[2])).replace('セミナー', 'セミ<br>ナー')}</span></span>`).join('')}${live ? `<span class="pin" style="left:${pos(t)}"><em>いま</em></span>` : ''}</span>
+  <span class="tk">${ticks.map(h => `<span style="left:${pos(day + h * H)}">${h}</span>`).join('')}</span></button>`;
+}
 function curSec(q) { for (let s = 0; s < 4; s++) for (let n = s * 25 + 1; n <= s * 25 + 25; n++) if (!q[n]) return s; return 4; }
 function home(q) {
   const st = status(), a = Object.values(q), ok = a.filter(x => x.right).length, ng = a.length - ok, left = 100 - a.length, cs = curSec(q), t = now();
@@ -123,7 +133,7 @@ function home(q) {
   const line = end ? (!left && ng > 10 ? '不正解が11問以上。そういちの負け、焼肉です。' : left ? `${left}問が出題されずに終了。そういちの勝ちです。` : '90問以上正解。そういちの勝ちです。')
     : ng > 10 ? `不正解が11問をこえました。あと${left}問すべて出題できれば、焼肉です。` : `焼肉まで、不正解があと${11 - ng}問。`;
   return `<h1>抜き打ちテスト100連発</h1>
-  ${nowBox(st)}
+  ${nowBox(st)}${dayBar()}
   ${offline ? `<p class="sub" style="margin-top:12px">いま通信できません。${outbox.length ? '記録はこのスマホに残してあり、つながると自動で送ります。' : '前に読みこんだ内容を表示しています。'}</p>` : ''}
   <div class="score"><div><span>正解</span><b>${ok}</b></div><div><span>不正解</span><b>${ng}</b></div><div><span>残り</span><b>${left}</b></div></div>
   <p>${line}${end ? '' : `<br><span class="sub">残り${days}日。1日${(left / days).toFixed(1)}問で、100問を出し切れます。</span>`}</p>
