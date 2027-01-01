@@ -76,7 +76,7 @@ const nowBox = st => `<section class="now ${st.ok ? '' : 'ng'}"><b>${st.t}</b><s
 function status() {
   const t = now(), [a, b] = D.period;
   if (t < a) return { ok: false, out: true, t: '1月5日から始まります', s: '0時ちょうどから' + (role === 'asker' ? '、問題を引いて出題できます。動画の保管は、いまためせます。' : '出題されます。'), next: `最初の予定：${md(D.blocked[0][0])} ${span(D.blocked[0])}　${D.blocked[0][2]}` };
-  if (t >= b) return { ok: false, out: true, t: '期間は終わりました', s: '1月31日まででした。' };
+  if (t >= b) return { ok: false, out: true, t: '期間は終わりました', s: '2月5日まででした。' };
   const c = D.blocked.find(x => x[0] <= t && t < x[1]), n = D.blocked.find(x => x[0] > t);
   const next = n ? `次の予定：${md(n[0]) === md(t) ? '' : md(n[0]) + ' '}${span(n)}　${n[2]}` : 'このあとの予定：なし';
   if (c) return { ok: false, t: 'いまは出題できません', s: `いまの予定：${c[2]}\n${span(c)}（あと${left(c[1] - t)}）`, next };
@@ -162,19 +162,19 @@ function paintUp() {
   e.innerHTML = (copying && (n === undefined || copying.n === +n) ? `<div class="up"><b>アプリに写しています</b><progress value="${copying.p}"></progress>この画面のまま待ってください。</div>` : '')
     + L.map(m => { const u = up[m.vid] || {}; return `<div class="up"><b>${esc(m.name)}</b>${u.note ? esc(u.note) : `保管庫へ送っています（${size(m.size)}）<progress value="${u.p || 0}"></progress>`}<br>まだスマホから消さないでください。</div>`; }).join('');
 }
-const short = t => /バイト/.test(t) ? 'バイト' : /個別/.test(t) ? '個別' : t.replace(/（.*/, '');
+const short = t => /バイト/.test(t) ? 'バイト' : /個別/.test(t) ? '個別' : /セミナー/.test(t) ? 'セミナー' : t.replace(/（.*/, '');
 function plan() {
-  const t = now(), [a, b] = D.period, D1 = 864e5, top = a - 4 * D1, today = Math.floor((t - top) / D1) + 1;  // top = 1月1日の0時
-  const day = view.day || (t >= a && t < b ? today : t < a ? 5 : 31), of = d => D.blocked.filter(x => x[0] >= top + (d - 1) * D1 && x[0] < top + d * D1);
-  const lead = (new Date(top + 9 * 36e5).getUTCDay()), cells = Array.from({ length: 31 }, (_, i) => i + 1);
+  const t = now(), [a, b] = D.period, D1 = 864e5, top = a - 4 * D1, today = Math.floor((t - top) / D1) + 1, last = Math.round((b - top) / D1);  // top = 1月1日の0時。2月1日は32日目と数える
+  const day = view.day || (t >= a && t < b ? today : t < a ? 5 : last), of = d => D.blocked.filter(x => x[0] >= top + (d - 1) * D1 && x[0] < top + d * D1);
+  const months = [[1, 1, 31], [2, 32, last]]; if (today > 31) months.reverse();  // 2月に入ったら2月を上に
   const from = top + (day - 1) * D1, rows = []; let c = from;
   for (const x of of(day)) { if (x[0] > c) rows.push([c, x[0]]); rows.push(x); c = x[1]; } if (c < from + D1) rows.push([c, from + D1]);
   const end = v => v === from + D1 ? '24:00' : hm(v);
+  const detail = `<h2>${md(from)}${day === today ? '　今日' : ''}</h2>
+  <table class="day">${rows.map(x => `<tr class="${x[1] <= t ? 'past' : ''} ${x[2] ? 'busy' : ''}"><td>${hm(x[0])}〜${end(x[1])}</td><td>${x[2] ? esc(x[2]) : '予定なし'}${x[0] <= t && t < x[1] ? '<b>いま</b>' : ''}</td></tr>`).join('')}</table>`;
   return `<h1>そういちの予定</h1>${nowBox(status())}
-  <h2>2027年1月</h2><div class="cal">${['日', '月', '火', '水', '木', '金', '土'].map(w => `<span class="w">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${cells.map(d => { const e = of(d);
-    return d < 5 ? `<span class="d off"><em>${d}</em></span>` : `<button class="d ${d < today ? 'past' : ''} ${d === today ? 'today' : ''}" data-day="${d}" aria-pressed="${d === day}" aria-label="1月${d}日、${e.length ? '予定' + e.length + '件' : '予定なし'}"><em>${d}</em>${e.map(x => `<i class="${x[0] <= t && t < x[1] ? 'live' : ''}">${esc(short(x[2]))}</i>`).join('')}</button>`; }).join('')}</div>
-  <h2>${md(from)}${day === today ? '　今日' : ''}</h2>
-  <table class="day">${rows.map(x => `<tr class="${x[1] <= t ? 'past' : ''} ${x[2] ? 'busy' : ''}"><td>${hm(x[0])}〜${end(x[1])}</td><td>${x[2] ? esc(x[2]) : '予定なし'}${x[0] <= t && t < x[1] ? '<b>いま</b>' : ''}</td></tr>`).join('')}</table>
+  ${months.map(([mo, d1, d2]) => `<h2>2027年${mo}月</h2><div class="cal">${['日', '月', '火', '水', '木', '金', '土'].map(w => `<span class="w">${w}</span>`).join('')}${'<span></span>'.repeat(new Date(top + (d1 - 1) * D1 + 9 * 36e5).getUTCDay())}${Array.from({ length: d2 - d1 + 1 }, (_, i) => d1 + i).map(d => { const e = of(d), dd = d - d1 + 1;
+    return d < 5 ? `<span class="d off"><em>${dd}</em></span>` : `<button class="d ${d < today ? 'past' : ''} ${d === today ? 'today' : ''}" data-day="${d}" aria-pressed="${d === day}" aria-label="${mo}月${dd}日、${e.length ? '予定' + e.length + '件' : '予定なし'}"><em>${dd}</em>${e.map(x => `<i class="${x[0] <= t && t < x[1] ? 'live' : ''}">${esc(short(x[2]))}</i>`).join('')}</button>`; }).join('')}</div>${day >= d1 && day <= d2 ? detail : ''}`).join('')}
   <p class="sub" style="margin-top:12px">「予定なし」の時間は、朝でも夜でも出題できます。電車の中や公の場では出題しません。</p>`;
 }
 function help() {
