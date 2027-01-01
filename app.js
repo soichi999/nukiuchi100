@@ -105,29 +105,45 @@ function go(v) { view = v; showAns = false; paint(); scrollTo(0, 0); }
 function paint() {
   if (!D) return;
   if (role === 'asker' && !D.askers.includes(me)) return who();
-  if (view.tab === 'draw' && status().out) view = { tab: 'home' };  // 期間の外では問題を見せない
-  const q = merged(), f = { home, draw: drawing, log, one, plan, help }[view.tab];
+  if (view.open && (!draw || status().out)) view = { tab: 'draw' };  // 期間の外では問題を見せない
+  const q = merged(), f = { home, draw: view.open ? drawing : asking, log, one, plan, help }[view.tab];
   $('#main').innerHTML = f(q);
   $('#nav').hidden = false;
-  const cur = { draw: 'home', one: 'log', help: 'home' }[view.tab] || view.tab;
-  $('#nav').innerHTML = [['home', 'ホーム'], ['log', '記録'], ['plan', '予定']].map(([k, t]) => `<button data-go="${k}" ${k === cur ? 'aria-current="page"' : ''}>${t}</button>`).join('');
+  const cur = { one: 'log', help: 'draw' }[view.tab] || view.tab;
+  $('#nav').innerHTML = [['home', 'ホーム'], ...(role === 'asker' ? [['draw', '出題']] : []), ['log', '記録'], ['plan', '予定']].map(([k, t]) => `<button data-go="${k}" ${k === cur ? 'aria-current="page"' : ''}>${t}</button>`).join('');
   if (view.tab === 'one' && view.cards) paintCards();
   paintUp();
 }
-// 今日の予定を横向きの時間軸で。9時より前だけは0時から、ふだんは9時から24時まで
+// 今日の予定を横向きの時間軸で（10時〜24時。それより前の「いま」は左はしに出す）
 function dayBar() {
-  const t = now(), [a, b] = D.period, H = 36e5, D1 = 864e5; if (t >= b) return '';
-  const day = a + Math.max(0, Math.floor((t - a) / D1)) * D1, live = t >= a, h0 = live && t < day + 9 * H ? 0 : 9, from = day + h0 * H, len = (24 - h0) * H;
-  const pos = v => ((v - from) / len * 100).toFixed(2) + '%', ev = D.blocked.filter(x => x[0] >= day && x[0] < day + D1), ticks = Array.from({ length: (24 - h0) / 3 + 1 }, (_, i) => h0 + i * 3);
+  const t = now(), [a, b] = D.period, H = 36e5, D1 = 864e5, h0 = 10; if (t >= b) return '';
+  const day = a + Math.max(0, Math.floor((t - a) / D1)) * D1, live = t >= a, from = day + h0 * H, len = (24 - h0) * H, t1 = Math.max(t, from);
+  const pc = v => (v / len * 100).toFixed(2) + '%', ev = D.blocked.filter(x => x[0] >= day && x[0] < day + D1), ticks = [10, 12, 14, 16, 18, 20, 22, 24].filter(h => !live || Math.abs(day + h * H - t1) > .55 * H);
+  const edge = live && t1 - from > len * .9 ? 'r' : live && t1 - from < len * .1 ? 'l' : '';
   return `<button class="bar1" data-go="plan" aria-label="${md(day)}の予定。${ev.length ? ev.map(x => `${span(x)} ${esc(x[2])}`).join('、') : '予定なし'}">
-  <span class="cap"><b>${live ? '今日' : '最初の日'} ${md(day)}</b><span><i></i>予定あり（出題できない）</span></span>
-  <span class="ax">${ev.map(x => `<span class="ev" style="left:${pos(x[0])};width:${((x[1] - x[0]) / len * 100).toFixed(2)}%"><span>${esc(short(x[2])).replace('セミナー', 'セミ<br>ナー')}</span></span>`).join('')}${live ? `<span class="pin" style="left:${pos(t)}"><em>いま</em></span>` : ''}</span>
-  <span class="tk">${ticks.map(h => `<span style="left:${pos(day + h * H)}">${h}</span>`).join('')}</span></button>`;
+  <span class="cap"><b>${live ? '今日' : '最初の日'} ${md(day)}</b><span>${ev.length ? '<i></i>予定あり（出題できない）' : '予定なし'}</span></span>
+  <span class="tk">${ticks.map(h => `<span style="left:${pc((h - h0) * H)}">${h}</span>`).join('')}</span>
+  <span class="ax">${ev.map(x => `<span class="ev" style="left:${pc(x[0] - from)};width:${pc(x[1] - x[0])}"><span>${esc(short(x[2])).replace('セミナー', 'セミ<br>ナー')}</span></span>`).join('')}${live ? `<span class="pin ${edge}" style="left:${pc(t1 - from)}"><em>いま ${hm(t)}</em></span>` : ''}</span>
+  ${ev.length ? `<span class="se">${ev.map(x => `<span style="left:${pc((x[0] + x[1]) / 2 - from)}">${hm(x[0])}<br>${hm(x[1])}</span>`).join('')}</span>` : ''}</button>`;
 }
 function curSec(q) { for (let s = 0; s < 4; s++) for (let n = s * 25 + 1; n <= s * 25 + 25; n++) if (!q[n]) return s; return 4; }
+function rules() {
+  const R = [['勝ち負け', '<b>90問以上正解</b>で、そういちの勝ち。<br><b>90問に届かない</b>と、そういちが焼肉をおごる。<br>期間中に100問を<b>出し切れなければ</b>、そういちの勝ち。'],
+    ['期間', `${md(D.period[0])}〜${md(D.period[1] - 1)}`], ['出し方', '朝でも夜でも不意打ち。続けて2問は出さない。'], ['制限時間', '1問<b>1分</b>。時間切れは不正解。'],
+    ['順番', '25問ずつ4つに分ける。前の25問が終わるまで、次の25問は出ない。'], ['出さない時', `${[...new Set(D.blocked.map(x => x[2].replace(/（.*/, '')))].map(esc).join('・')}の間。電車の中や公の場。`], ['撮影', 'スマホを横向きにして撮る。YouTubeにのせる。']];
+  return `<h2>ルール</h2><dl class="rule">${R.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+}
+function asking(q) {  // 「出題」の最初の画面
+  const st = status(), cs = curSec(q), t = now(), last = Math.max(0, ...Object.values(q).map(x => x.at)), ago = Math.max(0, Math.floor((t - last) / 60000)), n = cs < 4 ? Array.from({ length: 25 }, (_, i) => cs * 25 + i + 1).filter(i => !q[i]).length : 0;
+  return `<h1>出題</h1>${nowBox(st)}
+  ${st.ok && last && ago < 30 ? `<p><b>前の出題から${ago}分です。</b>連続での出題はできない決まりです。</p>` : ''}
+  ${n ? `<p style="margin-top:16px">いま出せるのは、問${cs * 25 + 1}〜${cs * 25 + 25}のうち、残りの<b>${n}問</b>です。</p>` : '<p style="margin-top:16px">100問すべて出題しました。</p>'}
+  ${n && !st.out ? `<button class="btn main big" data-act="draw">${draw ? `引いた問題を開く（問${draw}）` : '問題を引く'}</button>` : ''}
+  <button class="btn" style="margin-top:12px" data-go="help">出題のしかた・動画の入れ方</button>
+  <p class="sub" style="margin-top:14px">出題する人：${esc(me || '未設定')} <button class="link" data-act="who">変える</button></p>`;
+}
 function home(q) {
   const st = status(), a = Object.values(q), ok = a.filter(x => x.right).length, ng = a.length - ok, left = 100 - a.length, cs = curSec(q), t = now();
-  const last = Math.max(0, ...a.map(x => x.at)), ago = Math.max(0, Math.floor((t - last) / 60000));
   const days = Math.max(1, Math.ceil((D.period[1] - Math.max(t, D.period[0])) / 864e5));
   const end = t >= D.period[1] || !left;
   const line = end ? (!left && ng > 10 ? '不正解が11問以上。そういちの負け、焼肉です。' : left ? `${left}問が出題されずに終了。そういちの勝ちです。` : '90問以上正解。そういちの勝ちです。')
@@ -137,15 +153,13 @@ function home(q) {
   ${offline ? `<p class="sub" style="margin-top:12px">いま通信できません。${outbox.length ? '記録はこのスマホに残してあり、つながると自動で送ります。' : '前に読みこんだ内容を表示しています。'}</p>` : ''}
   <div class="score"><div><span>正解</span><b>${ok}</b></div><div><span>不正解</span><b>${ng}</b></div><div><span>残り</span><b>${left}</b></div></div>
   <p>${line}${end ? '' : `<br><span class="sub">残り${days}日。1日${(left / days).toFixed(1)}問で、100問を出し切れます。</span>`}</p>
-  ${st.ok && last && ago < 30 ? `<p><b>前の出題から${ago}分です。</b>連続での出題はできない決まりです。</p>` : ''}
   <div id="ups"></div>
+  ${rules()}
   <h2>100問の進み具合</h2>
   <p class="key"><span><i class="m ok">1</i>正解</span><span><i class="m ng">1</i>不正解</span><span><i class="m">1</i>まだ</span></p>
   ${[0, 1, 2, 3].map(s => { const ns = Array.from({ length: 25 }, (_, i) => s * 25 + i + 1), d = ns.filter(n => q[n]).length;
     return `<section class="sec ${s > cs ? 'wait' : ''}"><header><b>${[1, 2].map(i => esc(D.chapters[s * 2 + i])).join('<br>')}</b><span>${s > cs ? 'このあと' : d + '／25'}</span></header><div class="marks">${ns.map(n => `<span class="m ${q[n] ? (q[n].right ? 'ok' : 'ng') : ''}">${n}</span>`).join('')}</div></section>`; }).join('')}
-  ${role === 'asker' ? `<button class="btn" data-go="help">出題のしかた・動画の入れ方</button>
-  <p class="sub" style="margin-top:14px">出題する人：${esc(me || '未設定')} <button class="link" data-act="who">変える</button></p>
-  ${left && !st.out ? `<div class="bar"><button class="btn main" data-act="draw">${draw ? `引いた問題を開く（問${draw}）` : '問題を引く'}</button></div>` : ''}` : `<p class="sub">回答者の画面です。まだ出ていない問題は表示しません。</p>`}`;
+  ${role === 'asker' ? '' : '<p class="sub">回答者の画面です。まだ出ていない問題は表示しません。</p>'}`;
 }
 const ask = (x, ans) => `<p class="q">${ja(x.q)}</p>${x.c ? `<ul class="cs ${ans ? 'done' : ''}">${x.c.map((c, i) => `<li class="${ans && i === x.a ? 'a' : ''}"><i>${KANA[i]}</i><span>${esc(c)}</span></li>`).join('')}</ul>` : ''}`;
 const answer = x => `<div class="ans"><span class="sub">答え</span><strong>${x.c ? KANA[x.a] + '　' + esc(x.c[x.a]) : esc(x.a)}</strong>${x.alt?.length ? `<p>次の言い方でも正解：${x.alt.map(esc).join('、')}</p>` : ''}<p class="ex">${ja(x.ex)}</p></div>`;
@@ -204,7 +218,7 @@ function plan() {
   <p class="sub" style="margin-top:12px">「予定なし」の時間は、朝でも夜でも出題できます。電車の中や公の場では出題しません。</p>`;
 }
 function help() {
-  return `<h1>出題のしかた</h1><ol><li>「問題を引く」で、いま出せる25問の中から1問が決まります。引いただけでは記録されません。</li><li>そういちに近づき、横向きで撮影を始めてから読み上げます。1人のときは、問題を出すスマホと撮るスマホを分けると楽です。</li><li>読み終えたら「読み終えたら押す」を押します。制限時間は1分で、時間切れは不正解です。</li><li>「正解」か「不正解」を押すと記録されます。あとから直せます。</li><li>続けて動画を入れます。「スマホから消しても大丈夫です」と出るまでは、消さないでください。</li></ol>
+  return `<h1>出題のしかた</h1><ol><li>「出題」の「問題を引く」で、いま出せる25問の中から1問が決まります。引いただけでは記録されません。</li><li>そういちに近づき、横向きで撮影を始めてから読み上げます。1人のときは、問題を出すスマホと撮るスマホを分けると楽です。</li><li>読み終えたら「読み終えたら押す」を押します。制限時間は1分で、時間切れは不正解です。</li><li>「正解」か「不正解」を押すと記録されます。あとから直せます。</li><li>続けて動画を入れます。「スマホから消しても大丈夫です」と出るまでは、消さないでください。</li></ol>
   <h2>動画を元の画質のまま入れる</h2><p>撮ったままのファイルを、変換せずに保管します。iPhoneだけは「写真」から選ぶと、iPhoneが変換することがあります。次の順で入れてください。</p><ol><li>写真アプリで動画を開き、共有から「“ファイル”に保存」</li><li>このアプリの「動画を入れる」から「ファイルを選択」</li></ol><p>Androidは、そのまま選んでかまいません。送っている間は、この画面を開いたままにします。目安は60 MB（フルHDで約1分）で2分ほど、4Kはその何倍もかかります。途中で閉じても、次に開いたときに続きから送ります。</p>
   <h2>動画の保管をためす</h2><p>始まる前に、短い動画を1本送って確かめられます。問題の記録には影響しません。</p><div id="ups" data-n="0"></div>
   ${Object.values(S.v).filter(v => v.n === 0 && v.done).map(v => `<div class="up"><b>${esc(v.name)}</b>保管ずみ・${size(v.size)}</div>`).join('')}
@@ -253,7 +267,7 @@ document.addEventListener('click', async e => {
     tStop(true); const n = draw; draw = null; store.del('draw'); view = { tab: 'one', n }; showAns = false;
     queue({ op: 'record', n, right, by: me, at: now(), id: crypto.randomUUID() }); scrollTo(0, 0); toast('記録しました。続けて動画を入れてください。');
   };
-  ({ draw() { if (status().out) return paint(); if (!draw) pickQ(); if (draw) go({ tab: 'draw' }); }, timer: tStart, redraw() { tStop(true); pickQ(); go({ tab: 'draw' }); }, ans() { tStop(true); showAns = true; paint(); }, ok: () => rec(true), ng: () => rec(false), who() { me = ''; paint(); },
+  ({ draw() { if (status().out) return paint(); if (!draw) pickQ(); if (draw) go({ tab: 'draw', open: true }); }, timer: tStart, redraw() { tStop(true); pickQ(); go({ tab: 'draw', open: true }); }, ans() { tStop(true); showAns = true; paint(); }, ok: () => rec(true), ng: () => rec(false), who() { me = ''; paint(); },
     fixok: () => q[view.n].right || queue({ op: 'fix', n: view.n, right: true }), fixng: () => q[view.n].right && queue({ op: 'fix', n: view.n, right: false }),
     undo() { if (confirm(`問${view.n}の記録を取り消して、まだ出していない状態に戻しますか？`)) { const n = view.n; go({ tab: 'log' }); queue({ op: 'undo', n }); } },
     cards() { view.cards = true; paint(); }, file: () => pick(view.n), try: () => pick(0) })[d.act]?.();
@@ -262,7 +276,7 @@ async function start(pass) {
   if (!await unlock(pass)) return false;
   store.set('pass', pass); if (LOCAL) D.api = '/api';
   paint(); sync();
-  setInterval(() => document.visibilityState === 'visible' && !['draw', 'one'].includes(view.tab) && $('#nav').hidden === false && sync(), 60000);
+  setInterval(() => document.visibilityState === 'visible' && !view.open && view.tab !== 'one' && $('#nav').hidden === false && sync(), 60000);
   setInterval(() => document.visibilityState === 'visible' && local.length && !copying && send(), 20000);
   const wake = () => document.visibilityState === 'visible' && $('#nav').hidden === false && sync();
   document.addEventListener('visibilitychange', wake); addEventListener('online', wake);
