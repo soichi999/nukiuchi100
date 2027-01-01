@@ -88,6 +88,7 @@ ol{padding-left:1.4em;margin:0 0 12px}li{text-wrap:pretty}
 .bar1 .ax{display:block;position:relative;height:46px;background:var(--tint);border:1.5px solid var(--blue)}
 .bar1 .ev{position:absolute;top:0;bottom:0;background:var(--ink);color:#fff;font-size:10.5px;line-height:13px;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap}
 .bar1 .ev span{position:relative;z-index:2;text-shadow:0 0 3px var(--ink),0 0 3px var(--ink)}
+.bar1.long .ev{white-space:normal;word-break:break-all;line-break:anywhere}
 .bar1 .pin{position:absolute;top:-22px;bottom:-5px;width:4px;margin-left:-2px;background:var(--blue);z-index:1}
 .bar1 .pin em{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);font-style:normal;font-size:12px;line-height:18px;font-weight:700;color:#fff;background:var(--blue);padding:0 7px;white-space:nowrap}
 .bar1 .pin.r em{left:auto;right:0;transform:none}.bar1 .pin.l em{left:0;transform:none}

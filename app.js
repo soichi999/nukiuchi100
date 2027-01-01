@@ -114,17 +114,24 @@ function paint() {
   if (view.tab === 'one' && view.cards) paintCards();
   paintUp();
 }
-// 今日の予定を横向きの時間軸で（10時〜24時。それより前の「いま」は左はしに出す）
+// 今日の予定を横向きの時間軸で。縦線が「いま」。始まる前は、今日と最初の日の2本を出す
 function dayBar() {
-  const t = now(), [a, b] = D.period, H = 36e5, D1 = 864e5, h0 = 10; if (t >= b) return '';
-  const day = a + Math.max(0, Math.floor((t - a) / D1)) * D1, live = t >= a, from = day + h0 * H, len = (24 - h0) * H, t1 = Math.max(t, from);
-  const pc = v => (v / len * 100).toFixed(2) + '%', ev = D.blocked.filter(x => x[0] >= day && x[0] < day + D1), ticks = [10, 12, 14, 16, 18, 20, 22, 24].filter(h => !live || Math.abs(day + h * H - t1) > .55 * H);
-  const edge = live && t1 - from > len * .9 ? 'r' : live && t1 - from < len * .1 ? 'l' : '';
-  return `<button class="bar1" data-go="plan" aria-label="${md(day)}の予定。${ev.length ? ev.map(x => `${span(x)} ${esc(x[2])}`).join('、') : '予定なし'}">
-  <span class="cap"><b>${live ? '今日' : '最初の日'} ${md(day)}</b><span>${ev.length ? '<i></i>予定あり（出題できない）' : '予定なし'}</span></span>
+  const t = now(), [a, b] = D.period; if (t >= b) return '';
+  return bar(a + Math.floor((t - a) / 864e5) * 864e5, t) + (t < a ? bar(a, 0) : '');
+}
+function bar(day, t) {  // ふだんは10時〜24時。それより前に開いた時は、その時刻から24時まで
+  const H = 36e5, h0 = t ? Math.min(10, Math.floor((t - day) / H)) : 10, from = day + h0 * H, len = (24 - h0) * H, before = day < D.period[0];
+  const pc = v => (v / len * 100).toFixed(2) + '%', ev = D.blocked.filter(x => x[0] >= day && x[0] < day + 864e5), step = h0 < 6 ? 3 : 2;
+  const ticks = Array.from({ length: 25 }, (_, h) => h).filter(h => h >= h0 && h % step === 0 && (!t || Math.abs(day + h * H - t) > len * .04));
+  const edge = t && t - from > len * .9 ? 'r' : t && t - from < len * .1 ? 'l' : '';
+  const name = x => { const n = esc(short(x[2])); return n !== 'セミナー' ? n : (x[1] - x[0]) / len < .05 ? 'セミ' : 'セミ<br>ナー'; };
+  const c = ev.map(x => ((x[0] + x[1]) / 2 - from) / len * 100), gap = 10.8;  // 時刻の文字が近すぎたら、少しずつ左右へ離す
+  for (let n = 0; n < 30; n++) for (let i = 1; i < c.length; i++) { const d = gap - c[i] + c[i - 1]; if (d > 0) { c[i - 1] -= d / 2; c[i] += d / 2; } }
+  return `<button class="bar1${h0 < 10 ? ' long' : ''}" data-go="plan" aria-label="${md(day)}の予定。${ev.length ? ev.map(x => `${span(x)} ${esc(x[2])}`).join('、') : before ? '始まる前' : '予定なし'}">
+  <span class="cap"><b>${t ? '今日' : '最初の日'} ${md(day)}</b><span>${ev.length ? '<i></i>予定あり（出題できない）' : before ? 'まだ始まっていません' : '予定なし'}</span></span>
   <span class="tk">${ticks.map(h => `<span style="left:${pc((h - h0) * H)}">${h}</span>`).join('')}</span>
-  <span class="ax">${ev.map(x => `<span class="ev" style="left:${pc(x[0] - from)};width:${pc(x[1] - x[0])}"><span>${esc(short(x[2])).replace('セミナー', 'セミ<br>ナー')}</span></span>`).join('')}${live ? `<span class="pin ${edge}" style="left:${pc(t1 - from)}"><em>いま ${hm(t)}</em></span>` : ''}</span>
-  ${ev.length ? `<span class="se">${ev.map(x => `<span style="left:${pc((x[0] + x[1]) / 2 - from)}">${hm(x[0])}<br>${hm(x[1])}</span>`).join('')}</span>` : ''}</button>`;
+  <span class="ax">${ev.map(x => `<span class="ev" style="left:${pc(x[0] - from)};width:${pc(x[1] - x[0])}"><span>${name(x)}</span></span>`).join('')}${t ? `<span class="pin ${edge}" style="left:${pc(t - from)}"><em>いま ${hm(t)}</em></span>` : ''}</span>
+  ${ev.length ? `<span class="se">${ev.map((x, i) => `<span style="left:${c[i].toFixed(2)}%">${hm(x[0])}<br>${hm(x[1])}</span>`).join('')}</span>` : ''}</button>`;
 }
 function curSec(q) { for (let s = 0; s < 4; s++) for (let n = s * 25 + 1; n <= s * 25 + 25; n++) if (!q[n]) return s; return 4; }
 function rules() {
@@ -149,7 +156,7 @@ function home(q) {
   const line = end ? (!left && ng > 10 ? '不正解が11問以上。そういちの負け、焼肉です。' : left ? `${left}問が出題されずに終了。そういちの勝ちです。` : '90問以上正解。そういちの勝ちです。')
     : ng > 10 ? `不正解が11問をこえました。あと${left}問すべて出題できれば、焼肉です。` : `焼肉まで、不正解があと${11 - ng}問。`;
   return `<h1>抜き打ちテスト100連発</h1>
-  ${nowBox(st)}${dayBar()}
+  <div id="clock">${nowBox(st)}${dayBar()}</div>
   ${offline ? `<p class="sub" style="margin-top:12px">いま通信できません。${outbox.length ? '記録はこのスマホに残してあり、つながると自動で送ります。' : '前に読みこんだ内容を表示しています。'}</p>` : ''}
   <div class="score"><div><span>正解</span><b>${ok}</b></div><div><span>不正解</span><b>${ng}</b></div><div><span>残り</span><b>${left}</b></div></div>
   <p>${line}${end ? '' : `<br><span class="sub">残り${days}日。1日${(left / days).toFixed(1)}問で、100問を出し切れます。</span>`}</p>
@@ -277,6 +284,7 @@ async function start(pass) {
   store.set('pass', pass); if (LOCAL) D.api = '/api';
   paint(); sync();
   setInterval(() => document.visibilityState === 'visible' && !view.open && view.tab !== 'one' && $('#nav').hidden === false && sync(), 60000);
+  setInterval(() => { const e = $('#clock'); if (e) e.innerHTML = nowBox(status()) + dayBar(); }, 10000);  // 縦線を時間どおりに動かす（通信なしでも）
   setInterval(() => document.visibilityState === 'visible' && local.length && !copying && send(), 20000);
   const wake = () => document.visibilityState === 'visible' && $('#nav').hidden === false && sync();
   document.addEventListener('visibilitychange', wake); addEventListener('online', wake);
