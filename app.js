@@ -5,6 +5,21 @@ const store = { get: (k, d) => { try { const v = localStorage.getItem('n100.' + 
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), KANJI = ' 一二三四五六七八', KANA = 'アイウエ';
 let shift = 0; { const t = LOCAL && new URLSearchParams(location.search).get('t'); if (t) shift = new Date(t + '+09:00') - Date.now(); }
 const now = () => Date.now() + shift;
+// 制限時間。問題を読み終えたら押す。0になったら音と振動で知らせる（記録は人が押す）
+const LIMIT = (LOCAL && +new URLSearchParams(location.search).get('limit')) || 60;
+let tEnd = 0, tInt, ac, lock;
+const tLeft = () => Math.max(0, Math.ceil((tEnd - Date.now()) / 1000));
+const timer = () => !tEnd ? `<button class="btn main" data-act="timer">読み終えたら押す（制限時間${LIMIT === 60 ? '1分' : LIMIT + '秒'}）</button>`
+  : tLeft() ? `<div class="time"><span>残り</span><b>${tLeft()}</b><span>秒</span></div>` : `<div class="time over"><b>時間切れ</b></div><p class="sub">答えが出ていなければ、不正解です。</p>`;
+function tStop(reset) { clearInterval(tInt); lock?.release().catch(() => { }); lock = null; if (reset) tEnd = 0; }
+function tStart() {
+  tStop(); tEnd = Date.now() + LIMIT * 1000; let shown = -1;
+  try { ac ||= new AudioContext(); ac.resume(); } catch { }
+  navigator.wakeLock?.request('screen').then(l => tEnd && tLeft() ? lock = l : l.release(), () => { });
+  const show = () => { const e = $('#timer'), n = tLeft(); if (n !== shown && e) { shown = n; e.innerHTML = timer(); } if (!n) { tStop(); beep(); navigator.vibrate?.(600); } };
+  show(); tInt = setInterval(show, 100);
+}
+function beep() { if (!ac) return; const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(.35, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .9); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + .9); }
 let D, role, S = store.get('state', { q: {}, v: {} }), outbox = store.get('outbox', []), me = store.get('me', ''), draw = store.get('draw', null);
 let view = { tab: 'home' }, showAns = false, offline = false, free, local = [], up = {}, copying = null, pickFor = null;
 const Q = n => D.questions[n - 1], sec = n => Math.floor((n - 1) / 25);
@@ -130,7 +145,8 @@ function drawing() {
   return `${st.ok ? '' : `<section class="now ng" style="margin-bottom:20px"><b>${st.t}</b><span class="sub">${esc(st.s)}\n問題の用意だけできます。</span></section>`}
   ${head(x)}<p class="sub">${x.c ? '4択' : '一問一答'}。カメラは横向きで、撮影を始めてから読み上げる。</p>${ask(x, showAns)}
   ${y.length ? `<dl class="yomi">${y.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
-  ${showAns ? answer(x) : `<button class="btn" data-act="ans">答えを見る</button>`}
+  ${showAns ? '' : `<div id="timer">${timer()}</div>`}
+  ${showAns ? answer(x) : `<button class="btn" style="margin-top:12px" data-act="ans">答えを見る</button>`}
   <h2>結果を記録する</h2>
   <div class="judge"><button data-act="ok">${mark(true, 34)}正解</button><button data-act="ng">${mark(false, 34)}不正解</button></div>
   <button class="link" data-act="redraw">別の問題にする</button>`;
@@ -178,7 +194,7 @@ function plan() {
   <p class="sub" style="margin-top:12px">「予定なし」の時間は、朝でも夜でも出題できます。電車の中や公の場では出題しません。</p>`;
 }
 function help() {
-  return `<h1>出題のしかた</h1><ol><li>「問題を引く」で、いま出せる25問の中から1問が決まります。引いただけでは記録されません。</li><li>そういちに近づき、横向きで撮影を始めてから読み上げます。1人のときは、問題を出すスマホと撮るスマホを分けると楽です。</li><li>「正解」か「不正解」を押すと記録されます。あとから直せます。</li><li>続けて動画を入れます。「スマホから消しても大丈夫です」と出るまでは、消さないでください。</li></ol>
+  return `<h1>出題のしかた</h1><ol><li>「問題を引く」で、いま出せる25問の中から1問が決まります。引いただけでは記録されません。</li><li>そういちに近づき、横向きで撮影を始めてから読み上げます。1人のときは、問題を出すスマホと撮るスマホを分けると楽です。</li><li>読み終えたら「読み終えたら押す」を押します。制限時間は1分で、時間切れは不正解です。</li><li>「正解」か「不正解」を押すと記録されます。あとから直せます。</li><li>続けて動画を入れます。「スマホから消しても大丈夫です」と出るまでは、消さないでください。</li></ol>
   <h2>動画を元の画質のまま入れる</h2><p>撮ったままのファイルを、変換せずに保管します。iPhoneだけは「写真」から選ぶと、iPhoneが変換することがあります。次の順で入れてください。</p><ol><li>写真アプリで動画を開き、共有から「“ファイル”に保存」</li><li>このアプリの「動画を入れる」から「ファイルを選択」</li></ol><p>Androidは、そのまま選んでかまいません。送っている間は、この画面を開いたままにします。目安は60 MB（フルHDで約1分）で2分ほど、4Kはその何倍もかかります。途中で閉じても、次に開いたときに続きから送ります。</p>
   <h2>動画の保管をためす</h2><p>始まる前に、短い動画を1本送って確かめられます。問題の記録には影響しません。</p><div id="ups" data-n="0"></div>
   ${Object.values(S.v).filter(v => v.n === 0 && v.done).map(v => `<div class="up"><b>${esc(v.name)}</b>保管ずみ・${size(v.size)}</div>`).join('')}
@@ -224,10 +240,10 @@ document.addEventListener('click', async e => {
   const rec = right => {
     const st = status(); if (st.out) return toast('期間の外なので記録できません。');
     if (!st.ok && !confirm('いまは出題できない時間です。それでも記録しますか？')) return;
-    const n = draw; draw = null; store.del('draw'); view = { tab: 'one', n }; showAns = false;
+    tStop(true); const n = draw; draw = null; store.del('draw'); view = { tab: 'one', n }; showAns = false;
     queue({ op: 'record', n, right, by: me, at: now(), id: crypto.randomUUID() }); scrollTo(0, 0); toast('記録しました。続けて動画を入れてください。');
   };
-  ({ draw() { if (status().out) return paint(); if (!draw) pickQ(); if (draw) go({ tab: 'draw' }); }, redraw() { pickQ(); go({ tab: 'draw' }); }, ans() { showAns = true; paint(); }, ok: () => rec(true), ng: () => rec(false), who() { me = ''; paint(); },
+  ({ draw() { if (status().out) return paint(); if (!draw) pickQ(); if (draw) go({ tab: 'draw' }); }, timer: tStart, redraw() { tStop(true); pickQ(); go({ tab: 'draw' }); }, ans() { tStop(true); showAns = true; paint(); }, ok: () => rec(true), ng: () => rec(false), who() { me = ''; paint(); },
     fixok: () => q[view.n].right || queue({ op: 'fix', n: view.n, right: true }), fixng: () => q[view.n].right && queue({ op: 'fix', n: view.n, right: false }),
     undo() { if (confirm(`問${view.n}の記録を取り消して、まだ出していない状態に戻しますか？`)) { const n = view.n; go({ tab: 'log' }); queue({ op: 'undo', n }); } },
     cards() { view.cards = true; paint(); }, file: () => pick(view.n), try: () => pick(0) })[d.act]?.();
