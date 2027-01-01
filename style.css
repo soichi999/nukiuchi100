@@ -102,3 +102,7 @@ dl.rule{display:grid;grid-template-columns:5.2em 1fr;margin:0}.rule dt,.rule dd{
 #toast{position:fixed;left:20px;right:20px;bottom:calc(150px + env(safe-area-inset-bottom));max-width:560px;margin:auto;background:var(--ink);color:#fff;padding:14px 16px;border-radius:6px;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.warn{margin-top:16px;padding:12px 14px;border:2px solid var(--ink)}.warn b,.warn span{display:block}.warn span{font-size:14px}
+textarea.field{display:block;width:100%;height:auto;resize:vertical;line-height:1.6;padding:10px 12px}
+.list .memo{display:block;color:var(--ink)}

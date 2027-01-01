@@ -73,7 +73,7 @@ async function sync(space) { await flush(); if (!outbox.length || space) await r
 function queue(o) { outbox.push(o); store.set('outbox', outbox); paint(); sync(); }
 function merged() {
   const q = { ...S.q };
-  for (const o of outbox) { if (o.op === 'record' && !q[o.n]) q[o.n] = { right: o.right, by: o.by, at: o.at, wait: true }; if (o.op === 'fix' && q[o.n]) q[o.n] = { ...q[o.n], right: o.right }; if (o.op === 'undo') delete q[o.n]; }
+  for (const o of outbox) { if (o.op === 'record' && !q[o.n]) q[o.n] = { right: o.right, by: o.by, at: o.at, wait: true }; if (o.op === 'fix' && q[o.n]) q[o.n] = { ...q[o.n], right: o.right }; if (o.op === 'memo' && q[o.n]) q[o.n] = { ...q[o.n], memo: o.memo }; if (o.op === 'undo') delete q[o.n]; }
   return q;
 }
 async function send() {
@@ -101,9 +101,18 @@ function status() {
 // ── 画面 ──
 const mark = (ok, s = 24) => ok ? `<svg width="${s}" height="${s}" viewBox="0 0 24 24" role="img" aria-label="正解"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2.8"/></svg>` : `<svg width="${s}" height="${s}" viewBox="0 0 24 24" role="img" aria-label="不正解"><path d="M4.5 4.5l15 15M19.5 4.5l-15 15" fill="none" stroke="currentColor" stroke-width="2.8"/></svg>`;
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 5000); }
-function go(v) { view = v; showAns = false; paint(); scrollTo(0, 0); }
+// メモは打つだけで保存する。打っている途中で画面を作り直すと文字が消えるので、終わるまで待つ
+let late = false, memoT;
+function saveMemo() { clearTimeout(memoT); if (view.memo === undefined || view.memo === view.sent || !merged()[view.n]) return; view.sent = view.memo; queue({ op: 'memo', n: view.n, memo: view.memo.trim() }); const e = $('#saved'); if (e) e.textContent = '保存しました。'; }
+document.addEventListener('input', e => { if (e.target.id !== 'memo') return; view.memo = e.target.value; $('#saved').textContent = ''; clearTimeout(memoT); memoT = setTimeout(saveMemo, 2000); });
+document.addEventListener('focusout', e => { if (e.target.id !== 'memo') return; saveMemo(); if (late) setTimeout(paint, 400); });
+// 30分以内にだれかが出題していたら、その人と何分前かを返す
+function recent(q) { const r = Object.values(q).sort((a, b) => b.at - a.at)[0], m = r ? Math.max(0, Math.floor((now() - r.at) / 60000)) : 99; return m < 30 ? { m, by: r.by } : null; }
+const agoText = r => `${r.m ? r.m + '分前' : 'たったいま'}に${r.by}が出題しました。`;
+function go(v) { saveMemo(); view = v; showAns = false; paint(); scrollTo(0, 0); }
 function paint() {
   if (!D) return;
+  if (document.activeElement?.id === 'memo') { late = true; return paintUp(); } late = false;
   if (role === 'asker' && !D.askers.includes(me)) return who();
   if (view.open && (!draw || status().out)) view = { tab: 'draw' };  // 期間の外では問題を見せない
   const q = merged(), f = { home, draw: view.open ? drawing : asking, log, one, plan, help }[view.tab];
@@ -141,9 +150,9 @@ function rules() {
   return `<h2>ルール</h2><dl class="rule">${R.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 }
 function asking(q) {  // 「出題」の最初の画面
-  const st = status(), cs = curSec(q), t = now(), last = Math.max(0, ...Object.values(q).map(x => x.at)), ago = Math.max(0, Math.floor((t - last) / 60000)), n = cs < 4 ? Array.from({ length: 25 }, (_, i) => cs * 25 + i + 1).filter(i => !q[i]).length : 0;
+  const st = status(), cs = curSec(q), re = recent(q), n = cs < 4 ? Array.from({ length: 25 }, (_, i) => cs * 25 + i + 1).filter(i => !q[i]).length : 0;
   return `<h1>出題</h1>${nowBox(st)}
-  ${st.ok && last && ago < 30 ? `<p><b>前の出題から${ago}分です。</b>連続での出題はできない決まりです。</p>` : ''}
+  ${n && !st.out && re ? `<div class="warn"><b>${esc(agoText(re))}</b><span>続けての出題はしない決まりです。あと${30 - re.m}分あけてください。</span></div>` : ''}
   ${n ? `<p style="margin-top:16px">いま出せるのは、問${cs * 25 + 1}〜${cs * 25 + 25}のうち、残りの<b>${n}問</b>です。</p>` : '<p style="margin-top:16px">100問すべて出題しました。</p>'}
   ${n && !st.out ? `<button class="btn main big" data-act="draw">${draw ? `引いた問題を開く（問${draw}）` : '問題を引く'}</button>` : ''}
   <button class="btn" style="margin-top:12px" data-go="help">出題のしかた・動画の入れ方</button>
@@ -185,7 +194,7 @@ function drawing() {
 function log(q) {
   const a = Object.entries(q).map(([n, r]) => [+n, r]).sort((x, y) => y[1].at - x[1].at);
   return `<h1>記録</h1><div id="ups"></div>${a.length ? `<ul class="list">${a.map(([n, r]) => { const v = Object.values(S.v).filter(v => v.n === n && v.done).length, w = local.filter(m => m.n === n).length;
-    return `<li><button data-one="${n}">${mark(r.right)}<span>問${n}　${esc(Q(n).q)}</span><small>${md(r.at)} ${hm(r.at)}　${esc(r.by)}　${v ? `動画${v}本を保管ずみ` : w ? '動画を送っています' : '動画なし'}${r.wait ? '　記録は未送信' : ''}</small></button></li>`; }).join('')}</ul>` : '<p>まだ出題されていません。</p>'}`;
+    return `<li><button data-one="${n}">${mark(r.right)}<span>問${n}　${esc(Q(n).q)}</span><small>${md(r.at)} ${hm(r.at)}　${esc(r.by)}　${v ? `動画${v}本を保管ずみ` : w ? '動画を送っています' : '動画なし'}${r.wait ? '　記録は未送信' : ''}${r.memo ? `<span class="memo">${esc(r.memo)}</span>` : ''}</small></button></li>`; }).join('')}</ul>` : '<p>まだ出題されていません。</p>'}`;
 }
 function one(q) {
   const n = view.n, x = Q(n), r = q[n]; if (!r) { view = { tab: 'log' }; return log(q); }
@@ -193,6 +202,7 @@ function one(q) {
   return `${head(x)}${ask(x, true)}${answer(x)}
   <p class="sub">${md(r.at)} ${hm(r.at)}に${esc(r.by)}が出題</p>
   ${role === 'asker' ? `<div class="judge"><button data-act="fixok" aria-pressed="${r.right}">${mark(true, 30)}正解</button><button data-act="fixng" aria-pressed="${!r.right}">${mark(false, 30)}不正解</button></div>` : `<p><b>${r.right ? '正解' : '不正解'}</b></p>`}
+  ${role === 'asker' ? `<h2><label for="memo">メモ</label></h2><textarea class="field" id="memo" rows="2" maxlength="200" placeholder="例：寝起き。迷って外した">${esc(view.memo ?? r.memo ?? '')}</textarea><p class="sub">面白かったところや場所を一言。打つと自動で保存します。<b id="saved">${view.sent !== undefined && view.sent === view.memo ? '保存しました。' : ''}</b></p>` : r.memo ? `<h2>メモ</h2><p>${esc(r.memo)}</p>` : ''}
   <h2>動画</h2>
   ${vs.map(v => `<div class="up"><b>${esc(v.name)}</b>保管ずみ・${size(v.size)}${role === 'soichi' ? `<br><button class="link" data-link="${esc(v.vid)}">元の動画を開く準備をする</button>` : '。スマホから消しても大丈夫です。'}</div>`).join('')}
   <div id="ups" data-n="${n}"></div>
@@ -225,7 +235,7 @@ function plan() {
   <p class="sub" style="margin-top:12px">「予定なし」の時間は、朝でも夜でも出題できます。電車の中や公の場では出題しません。</p>`;
 }
 function help() {
-  return `<h1>出題のしかた</h1><ol><li>「出題」の「問題を引く」で、いま出せる25問の中から1問が決まります。引いただけでは記録されません。</li><li>そういちに近づき、横向きで撮影を始めてから読み上げます。1人のときは、問題を出すスマホと撮るスマホを分けると楽です。</li><li>読み終えたら「読み終えたら押す」を押します。制限時間は1分で、時間切れは不正解です。</li><li>「正解」か「不正解」を押すと記録されます。あとから直せます。</li><li>続けて動画を入れます。「スマホから消しても大丈夫です」と出るまでは、消さないでください。</li></ol>
+  return `<h1>出題のしかた</h1><ol><li>「出題」の「問題を引く」で、いま出せる25問の中から1問が決まります。引いただけでは記録されません。</li><li>そういちに近づき、横向きで撮影を始めてから読み上げます。1人のときは、問題を出すスマホと撮るスマホを分けると楽です。</li><li>読み終えたら「読み終えたら押す」を押します。制限時間は1分で、時間切れは不正解です。</li><li>「正解」か「不正解」を押すと記録されます。あとから直せます。</li><li>場所や面白かったところを、メモに一言残します。あとで動画を探しやすくなります。</li><li>続けて動画を入れます。「スマホから消しても大丈夫です」と出るまでは、消さないでください。</li></ol>
   <h2>動画を元の画質のまま入れる</h2><p>撮ったままのファイルを、変換せずに保管します。iPhoneだけは「写真」から選ぶと、iPhoneが変換することがあります。次の順で入れてください。</p><ol><li>写真アプリで動画を開き、共有から「“ファイル”に保存」</li><li>このアプリの「動画を入れる」から「ファイルを選択」</li></ol><p>Androidは、そのまま選んでかまいません。送っている間は、この画面を開いたままにします。目安は60 MB（フルHDで約1分）で2分ほど、4Kはその何倍もかかります。途中で閉じても、次に開いたときに続きから送ります。</p>
   <h2>動画の保管をためす</h2><p>始まる前に、短い動画を1本送って確かめられます。問題の記録には影響しません。</p><div id="ups" data-n="0"></div>
   ${Object.values(S.v).filter(v => v.n === 0 && v.done).map(v => `<div class="up"><b>${esc(v.name)}</b>保管ずみ・${size(v.size)}</div>`).join('')}
@@ -250,7 +260,7 @@ $('#file').addEventListener('change', async e => {
   copying = null; send();
 });
 document.addEventListener('click', async e => {
-  const b = e.target.closest('button'); if (!b) return; const d = b.dataset, q = D && merged();
+  const b = e.target.closest('button'); if (!b) return; $('#memo')?.blur(); const d = b.dataset, q = D && merged();
   if (d.go) { go({ tab: d.go }); if (d.go === 'help' && free === undefined) { await refresh(true); if (view.tab === 'help') paint(); } return; }
   if (d.me) { me = d.me; store.set('me', me); return go({ tab: 'home' }); }
   if (d.day) { view.day = +d.day; paint(); $('.day').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
@@ -267,14 +277,20 @@ document.addEventListener('click', async e => {
     if (/iPhone|iPad|Android/.test(navigator.userAgent) && navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] }).catch(() => { });
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); return setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
-  const pickQ = () => { const s = curSec(q) * 25, c = Array.from({ length: 25 }, (_, i) => s + i + 1).filter(n => !q[n] && n !== draw); if (c.length) { draw = c[crypto.getRandomValues(new Uint32Array(1))[0] % c.length]; store.set('draw', draw); } else toast('この25問で残っているのは、この1問だけです。'); };
+  const pickQ = (q = merged()) => { const s = curSec(q) * 25, c = Array.from({ length: 25 }, (_, i) => s + i + 1).filter(n => !q[n] && n !== draw); if (c.length) { draw = c[crypto.getRandomValues(new Uint32Array(1))[0] % c.length]; store.set('draw', draw); } else toast('この25問で残っているのは、この1問だけです。'); };
   const rec = right => {
     const st = status(); if (st.out) return toast('期間の外なので記録できません。');
     if (!st.ok && !confirm('いまは出題できない時間です。それでも記録しますか？')) return;
     tStop(true); const n = draw; draw = null; store.del('draw'); view = { tab: 'one', n }; showAns = false;
     queue({ op: 'record', n, right, by: me, at: now(), id: crypto.randomUUID() }); scrollTo(0, 0); toast('記録しました。続けて動画を入れてください。');
   };
-  ({ draw() { if (status().out) return paint(); if (!draw) pickQ(); if (draw) go({ tab: 'draw', open: true }); }, timer: tStart, redraw() { tStop(true); pickQ(); go({ tab: 'draw', open: true }); }, ans() { tStop(true); showAns = true; paint(); }, ok: () => rec(true), ng: () => rec(false), who() { me = ''; paint(); },
+  ({ async draw() {
+      if (status().out) return paint();
+      b.disabled = true; await Promise.race([refresh(), new Promise(r => setTimeout(r, 4000))]);  // ほかの人の直前の出題も見る
+      const q2 = merged(), re = recent(q2); if (draw && q2[draw]) { draw = null; store.del('draw'); }
+      if (view.tab !== 'draw' || view.open) return; paint();
+      if (re && !confirm(`${agoText(re)}\n続けての出題はしない決まりです。それでも問題を開きますか？`)) return;
+      if (!draw) pickQ(q2); if (draw) go({ tab: 'draw', open: true }); }, timer: tStart, redraw() { tStop(true); pickQ(); go({ tab: 'draw', open: true }); }, ans() { tStop(true); showAns = true; paint(); }, ok: () => rec(true), ng: () => rec(false), who() { me = ''; paint(); },
     fixok: () => q[view.n].right || queue({ op: 'fix', n: view.n, right: true }), fixng: () => q[view.n].right && queue({ op: 'fix', n: view.n, right: false }),
     undo() { if (confirm(`問${view.n}の記録を取り消して、まだ出していない状態に戻しますか？`)) { const n = view.n; go({ tab: 'log' }); queue({ op: 'undo', n }); } },
     cards() { view.cards = true; paint(); }, file: () => pick(view.n), try: () => pick(0) })[d.act]?.();
@@ -286,6 +302,7 @@ async function start(pass) {
   setInterval(() => document.visibilityState === 'visible' && !view.open && view.tab !== 'one' && $('#nav').hidden === false && sync(), 60000);
   setInterval(() => { const e = $('#clock'); if (e) e.innerHTML = nowBox(status()) + dayBar(); }, 10000);  // 縦線を時間どおりに動かす（通信なしでも）
   setInterval(() => document.visibilityState === 'visible' && local.length && !copying && send(), 20000);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveMemo());
   const wake = () => document.visibilityState === 'visible' && $('#nav').hidden === false && sync();
   document.addEventListener('visibilitychange', wake); addEventListener('online', wake);
   return true;
